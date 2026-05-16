@@ -27,6 +27,10 @@ data/
 # Claude Code
 .claude/
 
+# Config with local paths
+.timerecord_config.json
+
 # Test artifacts
 *.log
 test_*.py
+data2/

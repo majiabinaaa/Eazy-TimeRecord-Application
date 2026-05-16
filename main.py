@@ -7,12 +7,12 @@ from ctypes import wintypes
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal, QTimer, QPropertyAnimation, QEasingCurve, Property, QRectF
+from PySide6.QtCore import Qt, Signal, QTimer, QPropertyAnimation, QEasingCurve, Property, QRectF, QSize
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QFrame, QStackedWidget, QListWidget,
     QListWidgetItem, QLineEdit, QDialog, QGridLayout, QMessageBox,
-    QSystemTrayIcon, QMenu
+    QSystemTrayIcon, QMenu, QComboBox
 )
 from PySide6.QtGui import (
     QFont, QIcon, QPixmap, QPainter, QColor, QAction,
@@ -24,7 +24,33 @@ from PySide6.QtGui import (
 # Database
 # ──────────────────────────────────────────────
 
-DB_DIR = Path(__file__).parent / "data"
+def _default_data_dir():
+    if getattr(sys, 'frozen', False):
+        return Path(sys.executable).parent / "data"
+    return Path(__file__).parent / "data"
+
+CONFIG_FILE = _default_data_dir().parent / ".timerecord_config.json"
+
+def _load_config():
+    if CONFIG_FILE.exists():
+        try:
+            import json
+            with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+def _save_config(cfg):
+    try:
+        import json
+        with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
+            json.dump(cfg, f, indent=2)
+    except Exception:
+        pass
+
+_config = _load_config()
+DB_DIR = Path(_config.get("data_dir", _default_data_dir()))
 DB_PATH = DB_DIR / "timerecord.db"
 
 PRESET_COLORS = [
@@ -224,6 +250,37 @@ def db_total_stats():
     return [dict(r) for r in rows]
 
 
+def db_set_data_dir(new_dir):
+    """Change the data directory and migrate existing database files."""
+    global DB_DIR, DB_PATH
+    new_dir = Path(new_dir)
+    if new_dir == DB_DIR:
+        return False
+    new_dir.mkdir(parents=True, exist_ok=True)
+    new_path = new_dir / "timerecord.db"
+    if DB_PATH.exists() and not new_path.exists():
+        import shutil
+        shutil.copy2(str(DB_PATH), str(new_path))
+        wal_old = str(DB_PATH) + "-wal"
+        shm_old = str(DB_PATH) + "-shm"
+        if Path(wal_old).exists():
+            shutil.copy2(wal_old, str(new_path) + "-wal")
+        if Path(shm_old).exists():
+            shutil.copy2(shm_old, str(new_path) + "-shm")
+    elif DB_PATH.exists() and new_path.exists():
+        pass
+    DB_DIR = new_dir
+    DB_PATH = new_path
+    _config["data_dir"] = str(new_dir)
+    _save_config(_config)
+    return True
+
+
+def db_get_data_dir():
+    """Return the current data directory path."""
+    return str(DB_DIR)
+
+
 # ──────────────────────────────────────────────
 # Theme
 # ──────────────────────────────────────────────
@@ -300,60 +357,111 @@ class TaskDialog(QDialog):
     def __init__(self, parent=None, task_name="", task_color=PRESET_COLORS[0]):
         super().__init__(parent)
         self.setWindowTitle("编辑任务" if task_name else "新建任务")
-        self.setFixedSize(400, 340)
+        self.setFixedSize(480, 420)
         self.setModal(True)
         self._color = task_color
+        self._color_btns = []
+        self.setStyleSheet("QDialog { background: #1e1e3a; border-radius: 12px; }")
         self._setup(task_name)
 
     def _setup(self, task_name):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(14)
+        layout.setContentsMargins(32, 28, 32, 28)
+        layout.setSpacing(18)
 
+        # Header with icon
+        hdr = QHBoxLayout()
+        icon_lbl = QLabel("📝" if task_name else "➕")
+        icon_lbl.setFont(QFont("Segoe UI", 24))
+        icon_lbl.setFixedWidth(40)
+        hdr.addWidget(icon_lbl)
         title = QLabel("编辑任务" if task_name else "新建任务")
-        title.setObjectName("titleLabel")
-        title.setFont(QFont("Microsoft YaHei", 18, QFont.Bold))
-        title.setStyleSheet("background: transparent;")
-        layout.addWidget(title)
+        title.setFont(QFont("Microsoft YaHei", 20, QFont.Bold))
+        title.setStyleSheet("color: #ffffff; background: transparent;")
+        hdr.addWidget(title)
+        hdr.addStretch()
+        layout.addLayout(hdr)
 
-        layout.addWidget(QLabel("任务名称"))
+        # Name input
+        name_lbl = QLabel("任务名称")
+        name_lbl.setFont(QFont("Microsoft YaHei", 12))
+        name_lbl.setStyleSheet("color: #aaa; background: transparent;")
+        layout.addWidget(name_lbl)
+
         self.name_edit = QLineEdit()
         self.name_edit.setPlaceholderText("输入任务名称...")
-        self.name_edit.setFixedHeight(40)
-        self.name_edit.setFont(QFont("Microsoft YaHei", 14))
+        self.name_edit.setFixedHeight(44)
+        self.name_edit.setFont(QFont("Microsoft YaHei", 15))
+        self.name_edit.setStyleSheet("""
+            QLineEdit { background: #12122a; border: 1px solid #3a3a5c;
+                border-radius: 8px; padding: 8px 16px; color: #e0e0e0; }
+            QLineEdit:focus { border-color: #4A90D9; }
+        """)
         if task_name:
             self.name_edit.setText(task_name)
         layout.addWidget(self.name_edit)
 
-        layout.addWidget(QLabel("标签颜色"))
-        grid = QGridLayout()
-        grid.setSpacing(6)
+        # Color picker
+        color_lbl = QLabel("标签颜色")
+        color_lbl.setFont(QFont("Microsoft YaHei", 12))
+        color_lbl.setStyleSheet("color: #aaa; background: transparent;")
+        layout.addWidget(color_lbl)
+
+        # Color preview bar
         self._preview = QFrame()
-        self._preview.setFixedHeight(4)
-        for i, c in enumerate(PRESET_COLORS):
-            btn = QPushButton()
-            btn.setFixedSize(32, 32)
-            btn.setStyleSheet(f"""
-                QPushButton {{ background-color: {c};
-                    border: 2px solid transparent; border-radius: 16px; }}
-                QPushButton:hover {{ border-color: #fff; }}
-            """)
-            btn.clicked.connect(lambda checked, clr=c: self._pick(clr))
-            grid.addWidget(btn, i // 5, i % 5)
-        layout.addLayout(grid)
+        self._preview.setFixedHeight(6)
         self._update_preview()
         layout.addWidget(self._preview)
 
+        grid = QGridLayout()
+        grid.setSpacing(10)
+        for i, c in enumerate(PRESET_COLORS):
+            btn = QPushButton()
+            btn.setFixedSize(36, 36)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setToolTip(c)
+            selected = c == self._color
+            border_color = "#fff" if selected else "transparent"
+            border_width = "3px" if selected else "2px"
+            btn.setStyleSheet(f"""
+                QPushButton {{ background-color: {c};
+                    border: {border_width} solid {border_color}; border-radius: 18px; }}
+                QPushButton:hover {{ border-color: #fff; border-width: 3px; }}
+            """)
+            btn.clicked.connect(lambda checked, clr=c: self._pick(clr))
+            grid.addWidget(btn, i // 5, i % 5)
+            self._color_btns.append((btn, c))
+        layout.addLayout(grid)
+
+        layout.addSpacing(8)
+
+        # Buttons
         btn_row = QHBoxLayout()
         btn_row.addStretch()
+        btn_row.setSpacing(12)
+
         cancel = QPushButton("取消")
-        cancel.setFixedSize(80, 36)
-        cancel.setStyleSheet("QPushButton { background: transparent; border: 1px solid #555; border-radius: 8px; color: #ccc; } QPushButton:hover { background: #2a2a4a; }")
+        cancel.setFixedSize(100, 40)
+        cancel.setFont(QFont("Microsoft YaHei", 13))
+        cancel.setCursor(Qt.PointingHandCursor)
+        cancel.setStyleSheet("""
+            QPushButton { background: transparent; border: 1px solid #555;
+                border-radius: 8px; color: #ccc; }
+            QPushButton:hover { background: #2a2a4a; border-color: #777; }
+        """)
         cancel.clicked.connect(self.reject)
         btn_row.addWidget(cancel)
+
         save = QPushButton("保存")
-        save.setObjectName("primaryBtn")
-        save.setFixedSize(80, 36)
+        save.setFixedSize(100, 40)
+        save.setFont(QFont("Microsoft YaHei", 13, QFont.Bold))
+        save.setCursor(Qt.PointingHandCursor)
+        save.setStyleSheet("""
+            QPushButton { background-color: #4A90D9; border: none;
+                border-radius: 8px; color: #fff; font-weight: 600; }
+            QPushButton:hover { background-color: #5aa0e9; }
+            QPushButton:pressed { background-color: #3a80c9; }
+        """)
         save.clicked.connect(self._save)
         btn_row.addWidget(save)
         layout.addLayout(btn_row)
@@ -361,15 +469,25 @@ class TaskDialog(QDialog):
     def _pick(self, color):
         self._color = color
         self._update_preview()
+        for btn, c in self._color_btns:
+            selected = c == color
+            border_color = "#fff" if selected else "transparent"
+            border_width = "3px" if selected else "2px"
+            btn.setStyleSheet(f"""
+                QPushButton {{ background-color: {c};
+                    border: {border_width} solid {border_color}; border-radius: 18px; }}
+                QPushButton:hover {{ border-color: #fff; border-width: 3px; }}
+            """)
 
     def _update_preview(self):
-        self._preview.setStyleSheet(f"background-color: {self._color}; border-radius: 2px;")
+        self._preview.setStyleSheet(
+            f"background-color: {self._color}; border-radius: 3px;")
 
     def _save(self):
         if not self.name_edit.text().strip():
             self.name_edit.setStyleSheet(
-                "QLineEdit { background: #12121f; border: 1px solid #e74c3c; "
-                "border-radius: 6px; padding: 8px 12px; color: #e0e0e0; }")
+                "QLineEdit { background: #12122a; border: 2px solid #e74c3c; "
+                "border-radius: 8px; padding: 8px 16px; color: #e0e0e0; }")
             return
         self.accept()
 
@@ -393,33 +511,45 @@ class TitleBar(QWidget):
         self._maxed = False
         self.setStyleSheet("TitleBar { background: #12121f; border-bottom: 1px solid #2a2a4a; }")
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 0, 4, 0)
+        layout.setContentsMargins(12, 0, 0, 0)
         layout.setSpacing(0)
         icon = QLabel("⏱")
         icon.setFont(QFont("Segoe UI", 14))
         icon.setStyleSheet("background: transparent; border: none;")
         layout.addWidget(icon)
-        name = QLabel("  TimeRecord")
-        name.setFont(QFont("Microsoft YaHei", 11, QFont.Medium))
-        name.setStyleSheet("color: #ccc; background: transparent; border: none;")
-        layout.addWidget(name)
         layout.addStretch()
 
-        style = """
-            QPushButton { background: transparent; border: none; color: #aaa;
-                font-size: 16px; padding: 0; min-width: 36px; min-height: 28px;
-                font-family: "Segoe UI"; }
-            QPushButton:hover { background: #2a2a4a; color: #fff; }
-        """
-        for text, slot, extra in [
-            ("─", self._on_min, ""),
-            ("□", self._on_max, ""),
-            ("✕", self._on_close, "QPushButton:hover { background: #c0392b; color: #fff; }"),
-        ]:
-            btn = QPushButton(text)
-            btn.setStyleSheet(style + extra)
+        for kind, slot in [("min", self._on_min), ("max", self._on_max),
+                           ("close", self._on_close)]:
+            btn = QPushButton()
+            btn.setFixedSize(46, 30)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setStyleSheet("""
+                QPushButton { background: transparent; border: none; }
+                QPushButton:hover { background: %s; }
+            """ % ("#c0392b" if kind == "close" else "#2a2a4a"))
+            btn.setIcon(self._make_title_icon(kind))
+            btn.setIconSize(QSize(16, 16))
             btn.clicked.connect(slot)
             layout.addWidget(btn)
+
+    @staticmethod
+    def _make_title_icon(kind):
+        pix = QPixmap(16, 16)
+        pix.fill(Qt.transparent)
+        p = QPainter(pix)
+        p.setRenderHint(QPainter.Antialiasing)
+        pen = QPen(QColor("#bbb"), 1.2, c=Qt.RoundCap, j=Qt.RoundJoin)
+        p.setPen(pen)
+        if kind == "min":
+            p.drawLine(3, 11, 13, 11)
+        elif kind == "max":
+            p.drawRect(3, 3, 10, 10)
+        else:
+            p.drawLine(3, 3, 13, 13)
+            p.drawLine(13, 3, 3, 13)
+        p.end()
+        return QIcon(pix)
 
     def _on_min(self): self.minimizeClicked.emit()
     def _on_max(self): self._maxed = not self._maxed; self.maximizeClicked.emit()
@@ -453,6 +583,7 @@ class TimerPanel(QWidget):
         self._task_id = None
         self._start_dt = None
         self._initial_secs = 0
+        self._tasks = []
 
         self._tick_timer = QTimer(self)
         self._tick_timer.setInterval(250)
@@ -465,12 +596,63 @@ class TimerPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addStretch(2)
 
-        self._task_lbl = QLabel("选择一个任务开始计时")
-        self._task_lbl.setObjectName("subtitleLabel")
-        self._task_lbl.setAlignment(Qt.AlignCenter)
-        self._task_lbl.setFont(QFont("Microsoft YaHei", 13))
-        self._task_lbl.setStyleSheet("color: #888; background: transparent;")
-        layout.addWidget(self._task_lbl)
+        # Task selector
+        sel_layout = QHBoxLayout()
+        sel_layout.addStretch()
+        sel_layout.setSpacing(12)
+
+        sel_lbl = QLabel("选择任务")
+        sel_lbl.setFont(QFont("Microsoft YaHei", 13))
+        sel_lbl.setStyleSheet("color: #aaa; background: transparent;")
+        sel_layout.addWidget(sel_lbl)
+
+        self._task_combo = QComboBox()
+        self._task_combo.setFixedWidth(220)
+        self._task_combo.setFixedHeight(36)
+        self._task_combo.setFont(QFont("Microsoft YaHei", 13))
+        self._task_combo.setCursor(Qt.PointingHandCursor)
+        self._task_combo.setStyleSheet("""
+            QComboBox { background: #1f1f38; border: 1px solid #3a3a5c;
+                border-radius: 8px; padding: 4px 12px; color: #e0e0e0; }
+            QComboBox:hover { border-color: #5a5a8c; }
+            QComboBox:focus { border-color: #4A90D9; }
+            QComboBox::drop-down { border: none; width: 28px; }
+            QComboBox::down-arrow { image: none; border-left: 5px solid transparent;
+                border-right: 5px solid transparent; border-top: 6px solid #aaa; }
+            QComboBox QAbstractItemView { background: #1f1f38; border: 1px solid #3a3a5c;
+                border-radius: 4px; color: #e0e0e0; selection-background-color: #2a2a50;
+                outline: none; padding: 4px; }
+        """)
+        self._task_combo.currentIndexChanged.connect(self._on_combo_change)
+        sel_layout.addWidget(self._task_combo)
+        sel_layout.addStretch()
+        layout.addLayout(sel_layout)
+        layout.addSpacing(20)
+
+        # Task chip — shows selected task with color dot
+        self._task_chip = QFrame()
+        self._task_chip.setFixedHeight(36)
+        self._task_chip.setVisible(False)
+        self._task_chip.setStyleSheet(
+            "QFrame { background: #1f1f38; border: 1px solid #3a3a5c; "
+            "border-radius: 18px; }")
+        chip_lo = QHBoxLayout(self._task_chip)
+        chip_lo.setContentsMargins(14, 0, 16, 0)
+        chip_lo.setSpacing(8)
+        self._chip_dot = QFrame()
+        self._chip_dot.setFixedSize(10, 10)
+        self._chip_dot.setStyleSheet("border-radius: 5px; border: none;")
+        chip_lo.addWidget(self._chip_dot)
+        self._chip_label = QLabel()
+        self._chip_label.setFont(QFont("Microsoft YaHei", 12, QFont.Medium))
+        self._chip_label.setStyleSheet("color: #e0e0e0; background: transparent; border: none;")
+        chip_lo.addWidget(self._chip_label)
+        chip_lo.addStretch()
+        chip_wrapper = QHBoxLayout()
+        chip_wrapper.addStretch()
+        chip_wrapper.addWidget(self._task_chip)
+        chip_wrapper.addStretch()
+        layout.addLayout(chip_wrapper)
         layout.addSpacing(16)
 
         self._display = QLabel("00:00:00")
@@ -559,10 +741,42 @@ class TimerPanel(QWidget):
         w._val_label = vl
         return w
 
+    def refresh_task_list(self, tasks):
+        self._tasks = tasks
+        self._task_combo.blockSignals(True)
+        self._task_combo.clear()
+        self._task_combo.addItem("-- 选择任务 --", -1)
+        for t in tasks:
+            self._task_combo.addItem(f"● {t['name']}", t["id"])
+        if self._task_id is None:
+            self._task_combo.setCurrentIndex(0)
+        else:
+            for i in range(self._task_combo.count()):
+                if self._task_combo.itemData(i) == self._task_id:
+                    self._task_combo.setCurrentIndex(i)
+                    break
+        self._task_combo.blockSignals(False)
+
+    def _on_combo_change(self, index):
+        if index < 0:
+            return
+        tid = self._task_combo.itemData(index)
+        if tid == -1 or tid is None:
+            self.clear_task()
+            return
+        if tid == self._task_id:
+            return
+        task = next((t for t in self._tasks if t["id"] == tid), None)
+        if task:
+            self.set_task(task)
+
     def set_task(self, task):
         self._task_id = task["id"]
-        self._task_lbl.setText(task["name"])
         color = task.get("color", "#4A90D9")
+        self._chip_dot.setStyleSheet(
+            f"background: {color}; border-radius: 5px; border: none;")
+        self._chip_label.setText(task["name"])
+        self._task_chip.setVisible(True)
         self._start_btn.setStyleSheet(
             f"QPushButton {{ background-color: {color}; border: none; "
             f"border-radius: 24px; color: #fff; font-weight: 600; font-size: 14px; }}"
@@ -570,14 +784,25 @@ class TimerPanel(QWidget):
         self._start_btn.setEnabled(True)
         self._indicator.setStyleSheet(
             f"background: {color}; border-radius: 2px; border: none;")
+        # Sync combo box
+        self._task_combo.blockSignals(True)
+        for i in range(self._task_combo.count()):
+            if self._task_combo.itemData(i) == task["id"]:
+                self._task_combo.setCurrentIndex(i)
+                break
+        self._task_combo.blockSignals(False)
 
     def clear_task(self):
         self._task_id = None
-        self._task_lbl.setText("选择一个任务开始计时")
+        self._task_chip.setVisible(False)
         self._start_btn.setStyleSheet("")
         self._start_btn.setObjectName("primaryBtn")
         self._start_btn.setEnabled(False)
-        self._indicator.setStyleSheet("background: #3a3a5c; border-radius: 2px; border: none;")
+        self._indicator.setStyleSheet(
+            "background: #3a3a5c; border-radius: 2px; border: none;")
+        self._task_combo.blockSignals(True)
+        self._task_combo.setCurrentIndex(0)
+        self._task_combo.blockSignals(False)
 
     def is_task_set(self):
         return self._task_id is not None
@@ -635,9 +860,15 @@ class TaskListPanel(QWidget):
         t.setStyleSheet("background: transparent;")
         hdr.addWidget(t); hdr.addStretch()
 
-        add = QPushButton("+ 新建")
-        add.setObjectName("primaryBtn"); add.setFixedSize(90, 34)
+        add = QPushButton("＋ 新建任务")
+        add.setFixedSize(140, 40)
+        add.setFont(QFont("Microsoft YaHei", 13, QFont.Medium))
         add.setCursor(Qt.PointingHandCursor)
+        add.setStyleSheet(
+            "QPushButton { background-color: #4A90D9; border: none; "
+            "border-radius: 10px; color: #fff; font-weight: 600; }"
+            "QPushButton:hover { background-color: #5aa0e9; }"
+            "QPushButton:pressed { background-color: #3a80c9; }")
         add.clicked.connect(self.add_requested.emit)
         hdr.addWidget(add)
         layout.addLayout(hdr)
@@ -701,29 +932,31 @@ class TaskListPanel(QWidget):
 
         # Edit button
         edit_btn = QPushButton()
-        edit_btn.setFixedSize(32, 32)
+        edit_btn.setFixedSize(36, 36)
         edit_btn.setCursor(Qt.PointingHandCursor)
-        edit_btn.setToolTip("编辑任务")
-        edit_btn.setIcon(QIcon())  # _make_action_icon disabled for debugging
-        edit_btn.setIconSize(edit_btn.size())
+        edit_btn.setToolTip("编辑任务 — 修改名称或颜色")
+        edit_btn.setIcon(self._make_action_icon("edit"))
+        edit_btn.setIconSize(QSize(20, 20))
         edit_btn.setStyleSheet(
-            "QPushButton { background: transparent; border: 1px solid #3a3a5c; "
-            "border-radius: 16px; } "
-            "QPushButton:hover { background: #2a2a4a; border-color: #5a5a8c; }")
+            "QPushButton { background: transparent; border: 1px solid transparent; "
+            "border-radius: 18px; } "
+            "QPushButton:hover { background: #2a2a5a; border-color: #5a5a8c; }"
+            "QPushButton:pressed { background: #1a1a4a; }")
         edit_btn.clicked.connect(lambda checked, t=tid: self._btn_click(self.edit_requested, t))
         lo.addWidget(edit_btn)
 
         # Delete button
         del_btn = QPushButton()
-        del_btn.setFixedSize(32, 32)
+        del_btn.setFixedSize(36, 36)
         del_btn.setCursor(Qt.PointingHandCursor)
-        del_btn.setToolTip("删除任务")
-        del_btn.setIcon(QIcon())  # _make_action_icon disabled for debugging
-        del_btn.setIconSize(del_btn.size())
+        del_btn.setToolTip("删除任务 — 将同时删除相关计时记录")
+        del_btn.setIcon(self._make_action_icon("delete"))
+        del_btn.setIconSize(QSize(20, 20))
         del_btn.setStyleSheet(
-            "QPushButton { background: transparent; border: 1px solid #3a3a5c; "
-            "border-radius: 16px; } "
-            "QPushButton:hover { background: #c0392b; border-color: #c0392b; }")
+            "QPushButton { background: transparent; border: 1px solid transparent; "
+            "border-radius: 18px; } "
+            "QPushButton:hover { background: #c0392b; border-color: #e74c3c; }"
+            "QPushButton:pressed { background: #a93226; }")
         del_btn.clicked.connect(lambda checked, t=tid: self._btn_click(self.delete_requested, t))
         lo.addWidget(del_btn)
         return w
@@ -737,20 +970,28 @@ class TaskListPanel(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         cx, cy = size / 2, size / 2
         if kind == "edit":
-            p.setPen(QPen(QColor("#ccc"), 1.6, c=Qt.RoundCap, j=Qt.RoundJoin))
+            # Pencil icon
+            pen = QPen(QColor("#aaa"), 1.8, c=Qt.RoundCap, j=Qt.RoundJoin)
+            p.setPen(pen)
             p.setBrush(Qt.NoBrush)
-            # Pencil body (diagonal line)
-            p.drawLine(int(cx - 6), int(cy + 6), int(cx + 4), int(cy - 5))
-            # Pencil tip
-            p.drawLine(int(cx - 6), int(cy + 6), int(cx - 7), int(cy + 7))
-            p.drawLine(int(cx + 4), int(cy - 5), int(cx + 5), int(cy - 7))
-            # Eraser end
-            p.setPen(QPen(QColor("#ccc"), 1.6, c=Qt.RoundCap))
-            p.drawLine(int(cx + 4), int(cy - 5), int(cx + 6), int(cy - 7))
+            # Pencil shaft (diagonal)
+            p.drawLine(6, 26, 21, 11)
+            # Pencil tip (triangle)
+            p.drawLine(6, 26, 3, 29)
+            p.drawLine(6, 26, 8, 29)
+            # Eraser top
+            p.setPen(QPen(QColor("#ccc"), 2.0, c=Qt.RoundCap))
+            p.drawLine(21, 11, 24, 8)
+            # Grip lines on pencil
+            p.setPen(QPen(QColor("#888"), 1.0))
+            p.drawLine(18, 14, 20, 16)
+            p.drawLine(15, 17, 17, 19)
         else:
-            p.setPen(QPen(QColor("#ccc"), 1.8, c=Qt.RoundCap, j=Qt.RoundJoin))
-            p.drawLine(int(cx - 5), int(cy - 5), int(cx + 5), int(cy + 5))
-            p.drawLine(int(cx + 5), int(cy - 5), int(cx - 5), int(cy + 5))
+            # Trash / X icon
+            pen = QPen(QColor("#ccc"), 2.0, c=Qt.RoundCap, j=Qt.RoundJoin)
+            p.setPen(pen)
+            p.drawLine(8, 8, 24, 24)
+            p.drawLine(24, 8, 8, 24)
         p.end()
         return QIcon(pix)
 
@@ -1086,12 +1327,79 @@ class MainWindow(QMainWindow):
             lo.addWidget(btn)
             self._nav.append(btn)
 
+        lo.addSpacing(12)
+        sep2 = QFrame(); sep2.setFixedHeight(1)
+        sep2.setStyleSheet("background: #2a2a4a; border: none;"); lo.addWidget(sep2)
+        lo.addSpacing(10)
+
+        # ── Data storage section ──
+        ds_box = QFrame()
+        ds_box.setStyleSheet("QFrame { background: #1a1a32; border-radius: 8px; }")
+        ds_lo = QVBoxLayout(ds_box)
+        ds_lo.setContentsMargins(10, 8, 10, 10)
+        ds_lo.setSpacing(4)
+
+        ds_hdr = QHBoxLayout()
+        ds_icon = QLabel("💾")
+        ds_icon.setFont(QFont("Segoe UI", 11))
+        ds_hdr.addWidget(ds_icon)
+        ds_title = QLabel("数据存储")
+        ds_title.setFont(QFont("Microsoft YaHei", 10, QFont.Bold))
+        ds_title.setStyleSheet("color: #aaa; background: transparent;")
+        ds_hdr.addWidget(ds_title)
+        ds_hdr.addStretch()
+        ds_lo.addLayout(ds_hdr)
+
+        self._data_path_label = QLabel(self._shorten_path(db_get_data_dir()))
+        self._data_path_label.setFont(QFont("Consolas", 8))
+        self._data_path_label.setStyleSheet(
+            "color: #777; padding: 2px 4px; background: transparent;")
+        self._data_path_label.setWordWrap(True)
+        self._data_path_label.setToolTip(db_get_data_dir())
+        ds_lo.addWidget(self._data_path_label)
+
+        self._data_path_btn = QPushButton("📂  更改目录")
+        self._data_path_btn.setFont(QFont("Microsoft YaHei", 10, QFont.Medium))
+        self._data_path_btn.setCursor(Qt.PointingHandCursor)
+        self._data_path_btn.setMinimumHeight(32)
+        self._data_path_btn.setStyleSheet("""
+            QPushButton { text-align: center; background: #2a2a4a;
+                border: 1px solid #3a3a5c; border-radius: 6px; color: #bbb;
+                padding: 4px 8px; }
+            QPushButton:hover { background: #3a3a5c; color: #fff; }
+        """)
+        self._data_path_btn.clicked.connect(self._change_data_dir)
+        ds_lo.addWidget(self._data_path_btn)
+
+        lo.addWidget(ds_box)
+
         lo.addStretch()
-        ver = QLabel("v1.0.0")
+        ver = QLabel("v1.0.1")
         ver.setStyleSheet("color: #555; font-size: 11px; padding: 8px 12px; background: transparent;")
         ver.setAlignment(Qt.AlignCenter)
         lo.addWidget(ver)
         return bar
+
+    def _shorten_path(self, path):
+        try:
+            p = Path(path)
+            if len(str(p)) > 30:
+                return "..." + str(p)[-27:]
+            return str(p)
+        except Exception:
+            return path
+
+    def _change_data_dir(self):
+        from PySide6.QtWidgets import QFileDialog
+        new_dir = QFileDialog.getExistingDirectory(
+            self, "选择数据存储目录", db_get_data_dir())
+        if not new_dir:
+            return
+        if db_set_data_dir(new_dir):
+            self._data_path_label.setText(self._shorten_path(new_dir))
+            self._data_path_label.setToolTip(new_dir)
+            QMessageBox.information(self, "完成",
+                f"数据存储路径已更改，已有数据已迁移到:\n{new_dir}")
 
     def _go(self, idx):
         if idx == self._page:
@@ -1229,6 +1537,7 @@ class App:
         for t in tasks:
             t["total_duration"] = db_task_duration(t["id"])
         self._win.task_page.refresh(tasks)
+        self._win.timer_page.refresh_task_list(tasks)
 
     def _refresh_stats(self, segment="daily"):
         if segment == "daily":
