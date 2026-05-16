@@ -1,0 +1,32 @@
+# Bytecode
+__pycache__/
+*.pyc
+*.pyo
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# PyInstaller build artifacts
+build/
+dist/
+*.spec
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# User data (local database)
+data/
+
+# Claude Code
+.claude/
+
+# Test artifacts
+*.log
+test_*.py
