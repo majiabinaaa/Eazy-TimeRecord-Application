@@ -48,6 +48,10 @@ class BuildThread(QThread):
                 "--hidden-import", "PySide6.QtGui",
                 "--hidden-import", "PySide6.QtWidgets",
                 "--hidden-import", "sqlite3",
+                "--hidden-import", "csv",
+                "--hidden-import", "ctypes",
+                "--hidden-import", "json",
+                "--hidden-import", "shutil",
             ]
             if self.onefile:
                 args.append("--onefile")
