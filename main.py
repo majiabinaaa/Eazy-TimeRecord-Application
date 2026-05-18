@@ -396,63 +396,35 @@ def db_get_data_dir():
 
 STYLE = """
 QMainWindow, QDialog, QWidget#centralWidget {
-    background-color: #1a1a2e;
-    color: #e0e0e0;
+    background-color: #1a1a2e; color: #e0e0e0;
 }
-QScrollBar:vertical {
-    background-color: #1a1a2e; width: 6px; margin: 0; border-radius: 3px;
-}
-QScrollBar::handle:vertical {
-    background-color: #3a3a5c; min-height: 30px; border-radius: 3px;
-}
+QScrollBar:vertical { background-color: #1a1a2e; width: 6px; margin: 0; border-radius: 3px; }
+QScrollBar::handle:vertical { background-color: #3a3a5c; min-height: 30px; border-radius: 3px; }
 QScrollBar::handle:vertical:hover { background-color: #5a5a8c; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-QScrollBar:horizontal {
-    background-color: #1a1a2e; height: 6px; margin: 0; border-radius: 3px;
-}
-QScrollBar::handle:horizontal {
-    background-color: #3a3a5c; min-width: 30px; border-radius: 3px;
-}
+QScrollBar:horizontal { background-color: #1a1a2e; height: 6px; margin: 0; border-radius: 3px; }
+QScrollBar::handle:horizontal { background-color: #3a3a5c; min-width: 30px; border-radius: 3px; }
 QScrollBar::handle:horizontal:hover { background-color: #5a5a8c; }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
-QPushButton {
-    background-color: #2a2a4a; border: 1px solid #3a3a5c;
-    border-radius: 8px; padding: 8px 18px; color: #e0e0e0; font-weight: bold;
-}
+QPushButton { background-color: #2a2a4a; border: 1px solid #3a3a5c; border-radius: 8px; padding: 8px 18px; color: #e0e0e0; font-weight: bold; }
 QPushButton:hover { background-color: #35356a; border-color: #5a5a8c; }
 QPushButton:pressed { background-color: #252550; }
 QPushButton:disabled { background-color: #1f1f35; color: #555; border-color: #2a2a40; }
-QPushButton#primaryBtn {
-    background-color: #4A90D9; border: none; color: #fff; font-weight: 600;
-}
+QPushButton#primaryBtn { background-color: #4A90D9; border: none; color: #fff; font-weight: 600; }
 QPushButton#primaryBtn:hover { background-color: #5aa0e9; }
 QPushButton#primaryBtn:disabled { background-color: #2a3a5c; color: #888; }
 QPushButton#dangerBtn { background-color: #c0392b; border: none; color: #fff; }
 QPushButton#dangerBtn:hover { background-color: #e74c3c; }
-QLineEdit {
-    background-color: #12121f; border: 1px solid #3a3a5c; border-radius: 8px;
-    padding: 8px 14px; color: #e0e0e0; selection-background-color: #4A90D9;
-}
+QLineEdit { background-color: #12121f; border: 1px solid #3a3a5c; border-radius: 8px; padding: 8px 14px; color: #e0e0e0; selection-background-color: #4A90D9; }
 QLineEdit:focus { border-color: #4A90D9; }
-QListWidget {
-    background: transparent; border: none; outline: none; padding: 2px;
-}
-QListWidget::item {
-    background-color: #1e1e36; border: 1px solid #2a2a4a;
-    border-radius: 10px; padding: 0px; margin: 3px 0;
-}
+QListWidget { background: transparent; border: none; outline: none; padding: 2px; }
+QListWidget::item { background-color: #1e1e36; border: 1px solid #2a2a4a; border-radius: 10px; padding: 0px; margin: 3px 0; }
 QListWidget::item:hover { background-color: #262650; border-color: #4a4a7a; }
 QListWidget::item:selected { background-color: #2a2a55; border-color: #4A90D9; }
-QToolTip {
-    background-color: #2a2a4a; color: #e0e0e0;
-    border: 1px solid #4A90D9; border-radius: 6px; padding: 5px 10px;
-}
+QToolTip { background-color: #2a2a4a; color: #e0e0e0; border: 1px solid #4A90D9; border-radius: 6px; padding: 5px 10px; }
 QLabel#titleLabel { font-size: 24px; font-weight: 700; color: #ffffff; }
 QLabel#subtitleLabel { font-size: 13px; color: #888; }
-QLabel#timerDisplay {
-    font-size: 72px; font-weight: 200; color: #ffffff;
-    font-family: "Consolas", "Courier New", monospace;
-}
+QLabel#timerDisplay { font-size: 72px; font-weight: 200; color: #ffffff; font-family: "Consolas", "Courier New", monospace; }
 QLabel#statValue { font-size: 24px; font-weight: 600; color: #4A90D9; }
 QLabel#statLabel { font-size: 12px; color: #888; }
 """
@@ -1156,6 +1128,7 @@ class TaskListPanel(QWidget):
         self._ignore = False
 
 
+
 # ──────────────────────────────────────────────
 # Stats Panel
 # ──────────────────────────────────────────────
@@ -1411,6 +1384,7 @@ class StatsPanel(QWidget):
         self._chart.set_data([(s["name"], s["color"], s["total"]) for s in stats])
 
 
+
 # ──────────────────────────────────────────────
 # Heatmap Panel
 # ──────────────────────────────────────────────
@@ -1544,6 +1518,7 @@ class HeatmapPanel(QWidget):
         self._next_btn.setEnabled(self._year < self._current_year)
         self._data = db_heatmap(months=12)
         self._canvas.set_data(self._data, self._year)
+
 
 
 class HeatmapCanvas(QWidget):
@@ -1998,6 +1973,8 @@ class TimelinePanel(QWidget):
                 self._clear_layout(item.layout())
 
 
+
+
 class TimelineCanvas(QWidget):
     """Paints the timeline grid and color-only task blocks with hover tracking."""
 
@@ -2356,6 +2333,7 @@ class PomodoroPanel(QWidget):
             pass
 
 
+
 # ──────────────────────────────────────────────
 # Main Window
 # ──────────────────────────────────────────────
@@ -2530,7 +2508,7 @@ class MainWindow(QMainWindow):
         lo.addWidget(self._proj_btn)
 
         lo.addStretch()
-        ver = QLabel("v1.0.3")
+        ver = QLabel("v1.0.4")
         ver.setStyleSheet("color: #555; font-size: 11px; padding: 8px 12px; background: transparent;")
         ver.setAlignment(Qt.AlignCenter)
         lo.addWidget(ver)
@@ -2841,7 +2819,7 @@ class ProjectDialog(QDialog):
         self._list.setStyleSheet(
             "QListWidget { background: transparent; border: none; outline: none; }"
             "QListWidget::item { background: #1e1e36; border: 1px solid #2a2a4a; "
-            "border-radius: 8px; padding: 8px 12px; margin: 2px 0; color: #ccc; }"
+            "border-radius: 8px; margin: 2px 0; color: #ccc; }"
             "QListWidget::item:hover { background: #262650; }")
         self._refresh_list()
         layout.addWidget(self._list)
@@ -2876,28 +2854,30 @@ class ProjectDialog(QDialog):
             w = QWidget()
             w.setStyleSheet("background: transparent;")
             h = QHBoxLayout(w)
-            h.setContentsMargins(0, 0, 0, 0)
+            h.setContentsMargins(12, 10, 12, 10)
+            h.setSpacing(10)
             dot = QFrame()
-            dot.setFixedSize(10, 10)
+            dot.setFixedSize(12, 12)
             dot.setStyleSheet(
-                f"background: {p['color']}; border-radius: 5px; border: none;")
+                f"background: {p['color']}; border-radius: 6px; border: none;")
             h.addWidget(dot)
             lbl = QLabel(p["name"])
-            lbl.setFont(QFont("Microsoft YaHei", 12))
-            lbl.setStyleSheet("color: #ccc; background: transparent;")
+            lbl.setFont(QFont("Microsoft YaHei", 13))
+            lbl.setStyleSheet("color: #ddd; background: transparent;")
             h.addWidget(lbl)
             h.addStretch()
             del_btn = QPushButton("删除")
-            del_btn.setFixedSize(48, 26)
+            del_btn.setFixedHeight(30)
+            del_btn.setMinimumWidth(56)
             del_btn.setFont(QFont("Microsoft YaHei", 10))
             del_btn.setCursor(Qt.PointingHandCursor)
             del_btn.setStyleSheet(
                 "QPushButton { background: transparent; border: 1px solid #555; "
-                "border-radius: 6px; color: #888; }"
+                "border-radius: 6px; color: #999; padding: 2px 10px; }"
                 "QPushButton:hover { background: #c0392b; color: #fff; border-color: #c0392b; }")
             del_btn.clicked.connect(lambda checked, pid=p["id"]: self._delete_project(pid))
-            h.addWidget(del_btn)
-            item.setSizeHint(w.sizeHint())
+            h.addWidget(del_btn, alignment=Qt.AlignVCenter)
+            item.setSizeHint(QSize(0, 46))
             self._list.addItem(item)
             self._list.setItemWidget(item, w)
 
